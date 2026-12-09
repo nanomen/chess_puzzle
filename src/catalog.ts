@@ -1,24 +1,30 @@
 import { difficulty, mateCount, type Filter, type Puzzle } from './model'
-let library: Promise<Puzzle[]> | undefined
-export function catalog() {
-  if (!library)
-    library = Promise.all(
-      [...Array.from({ length: 16 }, (_, i) => 'pack-' + i), 'classics'].map(
-        async (name) => {
-          const res = await fetch(
-            import.meta.env.BASE_URL + 'catalog/' + name + '.json',
-          )
-          if (!res.ok) throw Error('catalog')
-          return (await res.json()) as Puzzle[]
-        },
-      ),
-    )
-      .then((packs) => packs.flat())
-      .catch((e) => {
-        library = undefined
-        throw e
+const cache = new Map<string, Promise<Puzzle[]>>()
+const packs = Array.from({ length: 16 }, (_, i) => 'pack-' + i)
+function loadPack(name: string) {
+  let request = cache.get(name)
+  if (!request) {
+    request = fetch(import.meta.env.BASE_URL + 'catalog/' + name + '.json')
+      .then(async (response) => {
+        if (!response.ok) throw Error('catalog')
+        return (await response.json()) as Puzzle[]
       })
-  return library
+      .catch((error) => {
+        cache.delete(name)
+        throw error
+      })
+    cache.set(name, request)
+  }
+  return request
+}
+async function catalog(source: string) {
+  const names =
+    source === 'all'
+      ? [...packs, 'classics']
+      : source === 'lichess'
+        ? packs
+        : ['classics']
+  return (await Promise.all(names.map(loadPack))).flat()
 }
 export function matches(p: Puzzle, f: Filter) {
   return (
@@ -47,15 +53,14 @@ export async function draw(
     seen.length % 12 === 0
   if (f.source === 'generated' || mixGenerated) {
     if (
-      f.theme === 'tactic' ||
-      f.theme === 'mateIn2' ||
+      !['all', 'mate', 'mateIn1'].includes(f.theme) ||
       !['all', 'easy'].includes(f.level)
     )
       throw Error('Для генератора выберите мат в один ход и лёгкую сложность.')
     const p = await generate(seen)
     return { p, seen: [...seen, p.id] }
   }
-  const lib = f.source === 'saved' ? saved : await catalog()
+  const lib = f.source === 'saved' ? saved : await catalog(f.source)
   const pool = lib.filter((p) => matches(p, f))
   if (!pool.length)
     throw Error(

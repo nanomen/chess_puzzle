@@ -1218,3 +1218,15 @@ h1 {
     transition: none !important;
   }
 }
+.drag-piece {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 3px #18130d66);
+}
+.sq.dragging .piece {
+  opacity: 0.24;
+}

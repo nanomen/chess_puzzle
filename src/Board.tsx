@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeftRight,
   Maximize2,
@@ -80,6 +81,13 @@ export function Board({
     from: Square
     to: Square
   } | null>(null)
+  const [ghost, setGhost] = useState<{
+    from: Square
+    type: PieceSymbol
+    x: number
+    y: number
+    size: number
+  } | null>(null)
   const container = useRef<HTMLDivElement>(null),
     drag = useRef<{ s: Square; x: number; y: number } | null>(null),
     dragged = useRef(false)
@@ -87,6 +95,7 @@ export function Board({
   useEffect(() => {
     select(null)
     setPromotion(null)
+    setGhost(null)
     drag.current = null
   }, [fen, enabled])
   useEffect(() => {
@@ -100,7 +109,7 @@ export function Board({
   const white = (human === 'w') !== flip
   const files = Array.from(white ? 'abcdefgh' : 'hgfedcba'),
     ranks = Array.from(white ? '87654321' : '12345678')
-  const targets = legalTargets(game, selected)
+  const targets = useMemo(() => legalTargets(game, selected), [game, selected])
   function tryMove(from: Square, to: Square) {
     if (!enabled) return
     const moves = game
@@ -156,14 +165,38 @@ export function Board({
           aria-label="Клетки доски"
           onPointerDown={(e) => {
             dragged.current = false
-            const s = (e.target as Element).closest<HTMLElement>(
+            const cell = (e.target as Element).closest<HTMLElement>(
               '[data-square]',
-            )?.dataset.square as Square
-            if (enabled && s && game.get(s)?.color === human)
+            )
+            const s = cell?.dataset.square as Square
+            if (enabled && cell && game.get(s)?.color === human) {
+              cell.setPointerCapture(e.pointerId)
               drag.current = { s, x: e.clientX, y: e.clientY }
+            }
+          }}
+          onPointerMove={(e) => {
+            const start = drag.current
+            if (
+              !start ||
+              (Math.hypot(start.x - e.clientX, start.y - e.clientY) < 8 &&
+                !dragged.current)
+            )
+              return
+            const p = game.get(start.s)
+            if (!p) return
+            dragged.current = true
+            select(start.s)
+            setGhost({
+              from: start.s,
+              type: p.type,
+              x: e.clientX,
+              y: e.clientY,
+              size: e.currentTarget.clientWidth / 8,
+            })
           }}
           onPointerUp={(e) => {
             const start = drag.current
+            setGhost(null)
             drag.current = null
             if (
               !start ||
@@ -177,6 +210,7 @@ export function Board({
             if (target) tryMove(start.s, target)
           }}
           onPointerCancel={() => {
+            setGhost(null)
             drag.current = null
           }}
         >
@@ -208,6 +242,7 @@ export function Board({
                     ((ri + fi) % 2 ? 'dark' : 'light') +
                     (highlight ? ' previous' : '') +
                     (selected === s ? ' selected' : '') +
+                    (ghost?.from === s ? ' dragging' : '') +
                     (hintFrom || hintTo ? ' hinted' : '')
                   }
                   onFocus={() => setKeySquare(s)}
@@ -254,6 +289,22 @@ export function Board({
           ))}
         </div>
       </div>
+      {ghost &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            className="drag-piece"
+            style={{
+              left: ghost.x,
+              top: ghost.y,
+              width: ghost.size,
+              height: ghost.size,
+            }}
+          >
+            <Piece color={human} type={ghost.type} />
+          </div>,
+          document.body,
+        )}
       <div className="board-foot">
         <div className="player">
           <span className={'avatar ' + human}>
